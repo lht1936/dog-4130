@@ -4,7 +4,7 @@ import { User } from '../model/User';
 import { HabitManager } from '../manager/HabitManager';
 import { UserManager } from '../manager/UserManager';
 import { AchievementManager } from '../manager/AchievementManager';
-import { DateUtils } from '../utils/DateUtils';
+import { getDayName, getDayOfWeek } from '../utils/DateUtils';
 
 @Entry
 @Component
@@ -115,7 +115,7 @@ struct HomePage {
 
   getTodayDateText(): string {
     const now = new Date();
-    const weekDay = DateUtils.getDayName(DateUtils.getDayOfWeek(now));
+    const weekDay = getDayName(getDayOfWeek(now));
     const month = now.getMonth() + 1;
     const day = now.getDate();
     return `${month}月${day}日 ${weekDay}`;

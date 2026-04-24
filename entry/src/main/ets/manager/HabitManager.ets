@@ -1,7 +1,7 @@
-import { Habit, HabitRecord, StreakInfo, HabitFrequency, DifficultyLevel } from '../model/Habit';
+import { Habit, HabitRecord, StreakInfo, HabitFrequency, DifficultyLevel, CreateHabitData, HabitUpdates, CompleteHabitResult, TodayCompletionStats } from '../model/Habit';
 import { StorageManager } from '../utils/StorageManager';
-import { DateUtils } from '../utils/DateUtils';
-import { IdGenerator } from '../utils/IdGenerator';
+import { isToday, isYesterday, getDayOfWeek } from '../utils/DateUtils';
+import { generateHabitId, generateRecordId } from '../utils/IdGenerator';
 
 export class HabitManager {
   private static instance: HabitManager;
@@ -24,66 +24,80 @@ export class HabitManager {
 
   async getActiveHabits(): Promise<Habit[]> {
     const habits = await this.getHabits();
-    return habits.filter(h => h.isActive);
+    const result: Habit[] = [];
+    for (let i = 0; i < habits.length; i++) {
+      if (habits[i].isActive) {
+        result.push(habits[i]);
+      }
+    }
+    return result;
   }
 
   async getTodayHabits(): Promise<Habit[]> {
     const habits = await this.getActiveHabits();
     const today = new Date();
-    const todayWeekDay = DateUtils.getDayOfWeek(today);
+    const todayWeekDay = getDayOfWeek(today);
+    const result: Habit[] = [];
 
-    return habits.filter(habit => {
-      switch (habit.frequency) {
-        case HabitFrequency.DAILY:
-          return true;
-        case HabitFrequency.WEEKLY:
-          return todayWeekDay === 1;
-        case HabitFrequency.CUSTOM:
-          return habit.customDays.includes(todayWeekDay);
-        default:
-          return false;
+    for (let i = 0; i < habits.length; i++) {
+      const habit = habits[i];
+      let shouldInclude = false;
+
+      if (habit.frequency === HabitFrequency.DAILY) {
+        shouldInclude = true;
+      } else if (habit.frequency === HabitFrequency.WEEKLY) {
+        shouldInclude = todayWeekDay === 1;
+      } else if (habit.frequency === HabitFrequency.CUSTOM) {
+        for (let j = 0; j < habit.customDays.length; j++) {
+          if (habit.customDays[j] === todayWeekDay) {
+            shouldInclude = true;
+            break;
+          }
+        }
       }
-    });
+
+      if (shouldInclude) {
+        result.push(habit);
+      }
+    }
+
+    return result;
   }
 
-  async createHabit(habitData: {
-    name: string;
-    description: string;
-    icon: string;
-    color: string;
-    frequency: HabitFrequency;
-    customDays: number[];
-    reminderTime: string;
-    difficulty: DifficultyLevel;
-  }): Promise<Habit> {
+  async createHabit(habitData: CreateHabitData): Promise<Habit> {
     const habits = await this.getHabits();
 
     let baseExp = 10;
     let baseCoins = 5;
 
-    switch (habitData.difficulty) {
-      case DifficultyLevel.EASY:
-        baseExp = 10;
-        baseCoins = 5;
-        break;
-      case DifficultyLevel.MEDIUM:
-        baseExp = 20;
-        baseCoins = 10;
-        break;
-      case DifficultyLevel.HARD:
-        baseExp = 30;
-        baseCoins = 15;
-        break;
+    if (habitData.difficulty === DifficultyLevel.EASY) {
+      baseExp = 10;
+      baseCoins = 5;
+    } else if (habitData.difficulty === DifficultyLevel.MEDIUM) {
+      baseExp = 20;
+      baseCoins = 10;
+    } else if (habitData.difficulty === DifficultyLevel.HARD) {
+      baseExp = 30;
+      baseCoins = 15;
+    }
+
+    let customDays: number[] = [];
+    if (habitData.frequency === HabitFrequency.DAILY) {
+      customDays = [1, 2, 3, 4, 5, 6, 7];
+    } else if (habitData.frequency === HabitFrequency.WEEKLY) {
+      customDays = [1];
+    } else if (habitData.frequency === HabitFrequency.CUSTOM) {
+      customDays = habitData.customDays;
     }
 
     const newHabit: Habit = {
-      id: IdGenerator.generateHabitId(),
+      id: generateHabitId(),
       name: habitData.name,
       description: habitData.description,
       icon: habitData.icon,
       color: habitData.color,
       frequency: habitData.frequency,
-      customDays: habitData.customDays,
+      customDays,
       reminderTime: habitData.reminderTime,
       difficulty: habitData.difficulty,
       baseExp,
@@ -98,29 +112,72 @@ export class HabitManager {
     return newHabit;
   }
 
-  async updateHabit(habitId: string, updates: Partial<Habit>): Promise<Habit | null> {
+  applyHabitUpdates(habit: Habit, updates: HabitUpdates): Habit {
+    const result: Habit = {
+      id: habit.id,
+      name: updates.name !== undefined ? updates.name : habit.name,
+      description: updates.description !== undefined ? updates.description : habit.description,
+      icon: updates.icon !== undefined ? updates.icon : habit.icon,
+      color: updates.color !== undefined ? updates.color : habit.color,
+      frequency: updates.frequency !== undefined ? updates.frequency : habit.frequency,
+      customDays: updates.customDays !== undefined ? updates.customDays : habit.customDays,
+      reminderTime: updates.reminderTime !== undefined ? updates.reminderTime : habit.reminderTime,
+      difficulty: updates.difficulty !== undefined ? updates.difficulty : habit.difficulty,
+      baseExp: updates.baseExp !== undefined ? updates.baseExp : habit.baseExp,
+      baseCoins: updates.baseCoins !== undefined ? updates.baseCoins : habit.baseCoins,
+      createdAt: habit.createdAt,
+      isActive: updates.isActive !== undefined ? updates.isActive : habit.isActive
+    };
+    return result;
+  }
+
+  async updateHabit(habitId: string, updates: HabitUpdates): Promise<Habit | null> {
     const habits = await this.getHabits();
-    const index = habits.findIndex(h => h.id === habitId);
+    let targetIndex = -1;
 
-    if (index === -1) return null;
+    for (let i = 0; i < habits.length; i++) {
+      if (habits[i].id === habitId) {
+        targetIndex = i;
+        break;
+      }
+    }
 
-    habits[index] = { ...habits[index], ...updates };
+    if (targetIndex === -1) {
+      return null;
+    }
+
+    habits[targetIndex] = this.applyHabitUpdates(habits[targetIndex], updates);
     await this.storage.saveHabits(habits);
 
-    return habits[index];
+    return habits[targetIndex];
   }
 
   async deleteHabit(habitId: string): Promise<void> {
     const habits = await this.getHabits();
-    const filteredHabits = habits.filter(h => h.id !== habitId);
+    const filteredHabits: Habit[] = [];
+    for (let i = 0; i < habits.length; i++) {
+      if (habits[i].id !== habitId) {
+        filteredHabits.push(habits[i]);
+      }
+    }
     await this.storage.saveHabits(filteredHabits);
 
     const records = await this.getHabitRecords();
-    const filteredRecords = records.filter(r => r.habitId !== habitId);
+    const filteredRecords: HabitRecord[] = [];
+    for (let i = 0; i < records.length; i++) {
+      if (records[i].habitId !== habitId) {
+        filteredRecords.push(records[i]);
+      }
+    }
     await this.storage.saveHabitRecords(filteredRecords);
 
     const streaks = await this.getStreaks();
-    const filteredStreaks = streaks.filter(s => s.habitId !== habitId);
+    const filteredStreaks: StreakInfo[] = [];
+    for (let i = 0; i < streaks.length; i++) {
+      if (streaks[i].habitId !== habitId) {
+        filteredStreaks.push(streaks[i]);
+      }
+    }
     await this.storage.saveStreaks(filteredStreaks);
   }
 
@@ -130,13 +187,24 @@ export class HabitManager {
 
   async getTodayRecords(): Promise<HabitRecord[]> {
     const records = await this.getHabitRecords();
-    const todayStr = DateUtils.formatDate(new Date());
-    return records.filter(r => r.date === todayStr);
+    const result: HabitRecord[] = [];
+    for (let i = 0; i < records.length; i++) {
+      if (isToday(records[i].date)) {
+        result.push(records[i]);
+      }
+    }
+    return result;
   }
 
   async getRecordsByHabitId(habitId: string): Promise<HabitRecord[]> {
     const records = await this.getHabitRecords();
-    return records.filter(r => r.habitId === habitId);
+    const result: HabitRecord[] = [];
+    for (let i = 0; i < records.length; i++) {
+      if (records[i].habitId === habitId) {
+        result.push(records[i]);
+      }
+    }
+    return result;
   }
 
   async getStreaks(): Promise<StreakInfo[]> {
@@ -145,28 +213,60 @@ export class HabitManager {
 
   async getStreakByHabitId(habitId: string): Promise<StreakInfo | null> {
     const streaks = await this.getStreaks();
-    return streaks.find(s => s.habitId === habitId) || null;
+    for (let i = 0; i < streaks.length; i++) {
+      if (streaks[i].habitId === habitId) {
+        return streaks[i];
+      }
+    }
+    return null;
   }
 
-  async completeHabit(habitId: string): Promise<{ record: HabitRecord; streakInfo: StreakInfo }> {
+  formatDate(date: Date): string {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
+  async completeHabit(habitId: string): Promise<CompleteHabitResult> {
     const habits = await this.getHabits();
-    const habit = habits.find(h => h.id === habitId);
+    let habit: Habit | null = null;
+
+    for (let i = 0; i < habits.length; i++) {
+      if (habits[i].id === habitId) {
+        habit = habits[i];
+        break;
+      }
+    }
 
     if (!habit) {
       throw new Error('Habit not found');
     }
 
-    const todayStr = DateUtils.formatDate(new Date());
-
+    const todayStr = this.formatDate(new Date());
     const records = await this.getHabitRecords();
-    const existingRecord = records.find(r => r.habitId === habitId && r.date === todayStr);
+
+    let existingRecord: HabitRecord | null = null;
+    for (let i = 0; i < records.length; i++) {
+      if (records[i].habitId === habitId && records[i].date === todayStr) {
+        existingRecord = records[i];
+        break;
+      }
+    }
 
     if (existingRecord && existingRecord.completed) {
       throw new Error('Habit already completed today');
     }
 
     const streaks = await this.getStreaks();
-    let streakInfo = streaks.find(s => s.habitId === habitId);
+    let streakInfo: StreakInfo | null = null;
+
+    for (let i = 0; i < streaks.length; i++) {
+      if (streaks[i].habitId === habitId) {
+        streakInfo = streaks[i];
+        break;
+      }
+    }
 
     if (!streakInfo) {
       streakInfo = {
@@ -181,7 +281,7 @@ export class HabitManager {
     let coinsEarned = habit.baseCoins;
 
     if (streakInfo.lastCompletedDate === todayStr) {
-    } else if (DateUtils.isYesterday(streakInfo.lastCompletedDate) || streakInfo.lastCompletedDate === '') {
+    } else if (isYesterday(streakInfo.lastCompletedDate) || streakInfo.lastCompletedDate === '') {
       streakInfo.currentStreak += 1;
       if (streakInfo.currentStreak > streakInfo.longestStreak) {
         streakInfo.longestStreak = streakInfo.currentStreak;
@@ -201,7 +301,7 @@ export class HabitManager {
     }
 
     const newRecord: HabitRecord = {
-      id: IdGenerator.generateRecordId(),
+      id: generateRecordId(),
       habitId,
       date: todayStr,
       completed: true,
@@ -212,7 +312,14 @@ export class HabitManager {
 
     records.push(newRecord);
 
-    const streakIndex = streaks.findIndex(s => s.habitId === habitId);
+    let streakIndex = -1;
+    for (let i = 0; i < streaks.length; i++) {
+      if (streaks[i].habitId === habitId) {
+        streakIndex = i;
+        break;
+      }
+    }
+
     if (streakIndex === -1) {
       streaks.push(streakInfo);
     } else {
@@ -222,26 +329,54 @@ export class HabitManager {
     await this.storage.saveHabitRecords(records);
     await this.storage.saveStreaks(streaks);
 
-    return { record: newRecord, streakInfo };
+    const result: CompleteHabitResult = {
+      record: newRecord,
+      streakInfo
+    };
+
+    return result;
   }
 
   async isHabitCompletedToday(habitId: string): Promise<boolean> {
     const todayRecords = await this.getTodayRecords();
-    return todayRecords.some(r => r.habitId === habitId && r.completed);
+    for (let i = 0; i < todayRecords.length; i++) {
+      if (todayRecords[i].habitId === habitId && todayRecords[i].completed) {
+        return true;
+      }
+    }
+    return false;
   }
 
-  async getTodayCompletionStats(): Promise<{ total: number; completed: number; rate: number }> {
+  async getTodayCompletionStats(): Promise<TodayCompletionStats> {
     const todayHabits = await this.getTodayHabits();
     const todayRecords = await this.getTodayRecords();
 
-    const completedIds = todayRecords
-      .filter(r => r.completed)
-      .map(r => r.habitId);
+    const completedIds: string[] = [];
+    for (let i = 0; i < todayRecords.length; i++) {
+      if (todayRecords[i].completed) {
+        completedIds.push(todayRecords[i].habitId);
+      }
+    }
 
-    const completed = todayHabits.filter(h => completedIds.includes(h.id)).length;
+    let completed = 0;
+    for (let i = 0; i < todayHabits.length; i++) {
+      for (let j = 0; j < completedIds.length; j++) {
+        if (todayHabits[i].id === completedIds[j]) {
+          completed++;
+          break;
+        }
+      }
+    }
+
     const total = todayHabits.length;
     const rate = total > 0 ? (completed / total) * 100 : 0;
 
-    return { total, completed, rate };
+    const result: TodayCompletionStats = {
+      total,
+      completed,
+      rate
+    };
+
+    return result;
   }
 }

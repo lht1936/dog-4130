@@ -44,5 +44,13 @@ export interface HabitTrend {
   habitId: string;
   habitName: string;
   weeklyData: number[];
-  trendDirection: 'up' | 'down' | 'stable';
+  trendDirection: string;
+}
+
+export interface OverallStatistics {
+  totalDaysActive: number;
+  totalHabitsCompleted: number;
+  currentStreak: number;
+  longestStreak: number;
+  avgCompletionRate: number;
 }

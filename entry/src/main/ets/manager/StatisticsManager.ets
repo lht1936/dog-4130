@@ -1,7 +1,7 @@
-import { Habit, HabitRecord, StreakInfo } from '../model/Habit';
-import { DailyStatistics, WeeklyStatistics, MonthlyStatistics, HabitStatistics, HabitTrend } from '../model/Statistics';
+import { Habit, HabitRecord, StreakInfo, HabitFrequency } from '../model/Habit';
+import { DailyStatistics, WeeklyStatistics, MonthlyStatistics, HabitStatistics, HabitTrend, OverallStatistics } from '../model/Statistics';
 import { StorageManager } from '../utils/StorageManager';
-import { DateUtils } from '../utils/DateUtils';
+import { formatDate, parseDate, getDayOfWeek, getWeekStartDate, getWeekEndDate } from '../utils/DateUtils';
 import { HabitManager } from './HabitManager';
 
 export class StatisticsManager {
@@ -21,36 +21,98 @@ export class StatisticsManager {
     return StatisticsManager.instance;
   }
 
+  findMaxStreak(streaks: StreakInfo[], field: 'currentStreak' | 'longestStreak'): number {
+    if (streaks.length === 0) {
+      return 0;
+    }
+    let max = 0;
+    for (let i = 0; i < streaks.length; i++) {
+      if (field === 'currentStreak') {
+        if (streaks[i].currentStreak > max) {
+          max = streaks[i].currentStreak;
+        }
+      } else {
+        if (streaks[i].longestStreak > max) {
+          max = streaks[i].longestStreak;
+        }
+      }
+    }
+    return max;
+  }
+
+  arrayContains(arr: number[], value: number): boolean {
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i] === value) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  stringArrayContains(arr: string[], value: string): boolean {
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i] === value) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   async getDailyStatistics(date: Date): Promise<DailyStatistics> {
-    const dateStr = DateUtils.formatDate(date);
+    const dateStr = formatDate(date);
     const habits = await this.habitManager.getActiveHabits();
     const records = await this.habitManager.getHabitRecords();
 
-    const dayOfWeek = DateUtils.getDayOfWeek(date);
-    const dayHabits = habits.filter(habit => {
-      switch (habit.frequency) {
-        case 'daily':
-          return true;
-        case 'weekly':
-          return dayOfWeek === 1;
-        case 'custom':
-          return habit.customDays.includes(dayOfWeek);
-        default:
-          return false;
-      }
-    });
+    const dayOfWeek = getDayOfWeek(date);
+    const dayHabits: Habit[] = [];
 
-    const dayRecords = records.filter(r => r.date === dateStr && r.completed);
-    const completedHabitIds = dayRecords.map(r => r.habitId);
+    for (let i = 0; i < habits.length; i++) {
+      const habit = habits[i];
+      let shouldInclude = false;
+
+      if (habit.frequency === HabitFrequency.DAILY) {
+        shouldInclude = true;
+      } else if (habit.frequency === HabitFrequency.WEEKLY) {
+        shouldInclude = dayOfWeek === 1;
+      } else if (habit.frequency === HabitFrequency.CUSTOM) {
+        shouldInclude = this.arrayContains(habit.customDays, dayOfWeek);
+      }
+
+      if (shouldInclude) {
+        dayHabits.push(habit);
+      }
+    }
+
+    const dayRecords: HabitRecord[] = [];
+    for (let i = 0; i < records.length; i++) {
+      if (records[i].date === dateStr && records[i].completed) {
+        dayRecords.push(records[i]);
+      }
+    }
+
+    const completedHabitIds: string[] = [];
+    for (let i = 0; i < dayRecords.length; i++) {
+      completedHabitIds.push(dayRecords[i].habitId);
+    }
+
+    let completedHabits = 0;
+    for (let i = 0; i < dayHabits.length; i++) {
+      if (this.stringArrayContains(completedHabitIds, dayHabits[i].id)) {
+        completedHabits++;
+      }
+    }
 
     const totalHabits = dayHabits.length;
-    const completedHabits = dayHabits.filter(h => completedHabitIds.includes(h.id)).length;
     const completionRate = totalHabits > 0 ? (completedHabits / totalHabits) * 100 : 0;
 
-    const expEarned = dayRecords.reduce((sum, r) => sum + r.expEarned, 0);
-    const coinsEarned = dayRecords.reduce((sum, r) => sum + r.coinsEarned, 0);
+    let expEarned = 0;
+    let coinsEarned = 0;
+    for (let i = 0; i < dayRecords.length; i++) {
+      expEarned += dayRecords[i].expEarned;
+      coinsEarned += dayRecords[i].coinsEarned;
+    }
 
-    return {
+    const result: DailyStatistics = {
       date: dateStr,
       totalHabits,
       completedHabits,
@@ -58,64 +120,113 @@ export class StatisticsManager {
       expEarned,
       coinsEarned
     };
+
+    return result;
   }
 
   async getWeeklyStatistics(date: Date): Promise<WeeklyStatistics> {
-    const weekStart = DateUtils.getWeekStartDate(date);
-    const weekEnd = DateUtils.getWeekEndDate(date);
+    const weekStart = getWeekStartDate(date);
+    const weekEnd = getWeekEndDate(date);
 
     const dailyBreakdown: DailyStatistics[] = [];
     const records = await this.habitManager.getHabitRecords();
     const habits = await this.habitManager.getActiveHabits();
     const streaks = await this.habitManager.getStreaks();
 
-    let currentDate = new Date(weekStart);
+    let currentDate = new Date(weekStart.getTime());
     while (currentDate <= weekEnd) {
       const dailyStats = await this.getDailyStatistics(currentDate);
       dailyBreakdown.push(dailyStats);
-      currentDate.setDate(currentDate.getDate() + 1);
+      currentDate = new Date(currentDate.setDate(currentDate.getDate() + 1));
     }
 
     const totalHabits = habits.length;
-    const weekRecords = records.filter(r => {
-      const recordDate = DateUtils.parseDate(r.date);
-      return recordDate >= weekStart && recordDate <= weekEnd && r.completed;
-    });
 
-    const completedHabits = weekRecords.length;
-    const daysWithCompletion = dailyBreakdown.filter(d => d.completedHabits > 0).length;
-    const avgCompletionRate = dailyBreakdown.length > 0
-      ? dailyBreakdown.reduce((sum, d) => sum + d.completionRate, 0) / dailyBreakdown.length
-      : 0;
-
-    const topHabits: HabitStatistics[] = [];
-    for (const habit of habits) {
-      const habitRecords = weekRecords.filter(r => r.habitId === habit.id);
-      const streak = streaks.find(s => s.habitId === habit.id);
-
-      topHabits.push({
-        habitId: habit.id,
-        habitName: habit.name,
-        totalCompletions: habitRecords.length,
-        completionRate: habitRecords.length > 0 ? 100 : 0,
-        currentStreak: streak?.currentStreak || 0,
-        longestStreak: streak?.longestStreak || 0
-      });
+    const weekRecords: HabitRecord[] = [];
+    for (let i = 0; i < records.length; i++) {
+      const recordDate = parseDate(records[i].date);
+      if (recordDate >= weekStart && recordDate <= weekEnd && records[i].completed) {
+        weekRecords.push(records[i]);
+      }
     }
 
-    topHabits.sort((a, b) => b.totalCompletions - a.totalCompletions);
+    const completedHabits = weekRecords.length;
 
-    return {
-      startDate: DateUtils.formatDate(weekStart),
-      endDate: DateUtils.formatDate(weekEnd),
+    let daysWithCompletion = 0;
+    for (let i = 0; i < dailyBreakdown.length; i++) {
+      if (dailyBreakdown[i].completedHabits > 0) {
+        daysWithCompletion++;
+      }
+    }
+
+    let avgCompletionRate = 0;
+    if (dailyBreakdown.length > 0) {
+      let sum = 0;
+      for (let i = 0; i < dailyBreakdown.length; i++) {
+        sum += dailyBreakdown[i].completionRate;
+      }
+      avgCompletionRate = sum / dailyBreakdown.length;
+    }
+
+    const topHabits: HabitStatistics[] = [];
+    for (let i = 0; i < habits.length; i++) {
+      const habit = habits[i];
+
+      let habitRecordsCount = 0;
+      for (let j = 0; j < weekRecords.length; j++) {
+        if (weekRecords[j].habitId === habit.id) {
+          habitRecordsCount++;
+        }
+      }
+
+      let streakInfo: StreakInfo | null = null;
+      for (let j = 0; j < streaks.length; j++) {
+        if (streaks[j].habitId === habit.id) {
+          streakInfo = streaks[j];
+          break;
+        }
+      }
+
+      const habitStat: HabitStatistics = {
+        habitId: habit.id,
+        habitName: habit.name,
+        totalCompletions: habitRecordsCount,
+        completionRate: habitRecordsCount > 0 ? 100 : 0,
+        currentStreak: streakInfo ? streakInfo.currentStreak : 0,
+        longestStreak: streakInfo ? streakInfo.longestStreak : 0
+      };
+
+      topHabits.push(habitStat);
+    }
+
+    for (let i = 0; i < topHabits.length - 1; i++) {
+      for (let j = 0; j < topHabits.length - i - 1; j++) {
+        if (topHabits[j].totalCompletions < topHabits[j + 1].totalCompletions) {
+          const temp = topHabits[j];
+          topHabits[j] = topHabits[j + 1];
+          topHabits[j + 1] = temp;
+        }
+      }
+    }
+
+    const limitedTopHabits: HabitStatistics[] = [];
+    for (let i = 0; i < Math.min(5, topHabits.length); i++) {
+      limitedTopHabits.push(topHabits[i]);
+    }
+
+    const result: WeeklyStatistics = {
+      startDate: formatDate(weekStart),
+      endDate: formatDate(weekEnd),
       totalHabits,
       completedHabits,
       completionRate: totalHabits > 0 ? (completedHabits / (totalHabits * 7)) * 100 : 0,
       totalDaysActive: daysWithCompletion,
       avgCompletionRate,
       dailyBreakdown,
-      topHabits: topHabits.slice(0, 5)
+      topHabits: limitedTopHabits
     };
+
+    return result;
   }
 
   async getMonthlyStatistics(year: number, month: number): Promise<MonthlyStatistics> {
@@ -127,42 +238,75 @@ export class StatisticsManager {
     const habits = await this.habitManager.getActiveHabits();
     const streaks = await this.habitManager.getStreaks();
 
-    let currentWeekStart = DateUtils.getWeekStartDate(monthStart);
+    let currentWeekStart = getWeekStartDate(monthStart);
     while (currentWeekStart <= monthEnd) {
       const weekStats = await this.getWeeklyStatistics(currentWeekStart);
       weeklyBreakdown.push(weekStats);
-      currentWeekStart.setDate(currentWeekStart.getDate() + 7);
+      currentWeekStart = new Date(currentWeekStart.setDate(currentWeekStart.getDate() + 7));
     }
 
-    const monthRecords = records.filter(r => {
-      const recordDate = DateUtils.parseDate(r.date);
-      return recordDate.getFullYear() === year &&
-             recordDate.getMonth() === month - 1 &&
-             r.completed;
-    });
+    const monthRecords: HabitRecord[] = [];
+    for (let i = 0; i < records.length; i++) {
+      const recordDate = parseDate(records[i].date);
+      if (recordDate.getFullYear() === year &&
+          recordDate.getMonth() === month - 1 &&
+          records[i].completed) {
+        monthRecords.push(records[i]);
+      }
+    }
 
     const completedHabits = monthRecords.length;
     const totalHabits = habits.length;
 
-    const daysWithCompletion = new Set(monthRecords.map(r => r.date)).size;
-    const maxStreak = streaks.length > 0
-      ? Math.max(...streaks.map(s => s.longestStreak))
-      : 0;
+    const uniqueDates: string[] = [];
+    for (let i = 0; i < monthRecords.length; i++) {
+      const date = monthRecords[i].date;
+      let found = false;
+      for (let j = 0; j < uniqueDates.length; j++) {
+        if (uniqueDates[j] === date) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        uniqueDates.push(date);
+      }
+    }
+    const daysWithCompletion = uniqueDates.length;
+
+    const maxStreak = this.findMaxStreak(streaks, 'longestStreak');
 
     const habitTrends: HabitTrend[] = [];
-    for (const habit of habits) {
-      const weeklyData: number[] = weeklyBreakdown.map(week => {
-        return week.dailyBreakdown.reduce((sum, day) => {
-          return sum + (day.completedHabits > 0 ? 1 : 0);
-        }, 0);
-      });
+    for (let i = 0; i < habits.length; i++) {
+      const habit = habits[i];
 
-      let trendDirection: 'up' | 'down' | 'stable' = 'stable';
+      const weeklyData: number[] = [];
+      for (let j = 0; j < weeklyBreakdown.length; j++) {
+        const week = weeklyBreakdown[j];
+        let count = 0;
+        for (let k = 0; k < week.dailyBreakdown.length; k++) {
+          if (week.dailyBreakdown[k].completedHabits > 0) {
+            count++;
+          }
+        }
+        weeklyData.push(count);
+      }
+
+      let trendDirection = 'stable';
       if (weeklyData.length >= 2) {
-        const firstHalf = weeklyData.slice(0, Math.floor(weeklyData.length / 2));
-        const secondHalf = weeklyData.slice(Math.floor(weeklyData.length / 2));
-        const firstAvg = firstHalf.reduce((a, b) => a + b, 0) / firstHalf.length;
-        const secondAvg = secondHalf.reduce((a, b) => a + b, 0) / secondHalf.length;
+        const halfLen = Math.floor(weeklyData.length / 2);
+        let firstSum = 0;
+        for (let j = 0; j < halfLen; j++) {
+          firstSum += weeklyData[j];
+        }
+        const firstAvg = firstSum / halfLen;
+
+        let secondSum = 0;
+        for (let j = halfLen; j < weeklyData.length; j++) {
+          secondSum += weeklyData[j];
+        }
+        const secondCount = weeklyData.length - halfLen;
+        const secondAvg = secondCount > 0 ? secondSum / secondCount : 0;
 
         if (secondAvg > firstAvg + 0.5) {
           trendDirection = 'up';
@@ -171,15 +315,16 @@ export class StatisticsManager {
         }
       }
 
-      habitTrends.push({
+      const trend: HabitTrend = {
         habitId: habit.id,
         habitName: habit.name,
         weeklyData,
         trendDirection
-      });
+      };
+      habitTrends.push(trend);
     }
 
-    return {
+    const result: MonthlyStatistics = {
       year,
       month,
       totalHabits,
@@ -192,14 +337,23 @@ export class StatisticsManager {
       weeklyBreakdown,
       habitTrends
     };
+
+    return result;
   }
 
   async getHabitStatistics(habitId: string): Promise<HabitStatistics> {
     const habits = await this.habitManager.getHabits();
-    const habit = habits.find(h => h.id === habitId);
 
-    if (!habit) {
-      return {
+    let targetHabit: Habit | null = null;
+    for (let i = 0; i < habits.length; i++) {
+      if (habits[i].id === habitId) {
+        targetHabit = habits[i];
+        break;
+      }
+    }
+
+    if (!targetHabit) {
+      const result: HabitStatistics = {
         habitId,
         habitName: '未知',
         totalCompletions: 0,
@@ -207,57 +361,78 @@ export class StatisticsManager {
         currentStreak: 0,
         longestStreak: 0
       };
+      return result;
     }
 
     const records = await this.habitManager.getRecordsByHabitId(habitId);
-    const completedRecords = records.filter(r => r.completed);
     const streaks = await this.habitManager.getStreaks();
-    const streak = streaks.find(s => s.habitId === habitId);
 
-    const totalCompletions = completedRecords.length;
+    let completedCount = 0;
+    for (let i = 0; i < records.length; i++) {
+      if (records[i].completed) {
+        completedCount++;
+      }
+    }
 
-    return {
+    let streakInfo: StreakInfo | null = null;
+    for (let i = 0; i < streaks.length; i++) {
+      if (streaks[i].habitId === habitId) {
+        streakInfo = streaks[i];
+        break;
+      }
+    }
+
+    const result: HabitStatistics = {
       habitId,
-      habitName: habit.name,
-      totalCompletions,
-      completionRate: totalCompletions > 0 ? 100 : 0,
-      currentStreak: streak?.currentStreak || 0,
-      longestStreak: streak?.longestStreak || 0
+      habitName: targetHabit.name,
+      totalCompletions: completedCount,
+      completionRate: completedCount > 0 ? 100 : 0,
+      currentStreak: streakInfo ? streakInfo.currentStreak : 0,
+      longestStreak: streakInfo ? streakInfo.longestStreak : 0
     };
+
+    return result;
   }
 
-  async getOverallStatistics(): Promise<{
-    totalDaysActive: number;
-    totalHabitsCompleted: number;
-    currentStreak: number;
-    longestStreak: number;
-    avgCompletionRate: number;
-  }> {
+  async getOverallStatistics(): Promise<OverallStatistics> {
     const records = await this.habitManager.getHabitRecords();
     const streaks = await this.habitManager.getStreaks();
-    const habits = await this.habitManager.getActiveHabits();
 
-    const completedRecords = records.filter(r => r.completed);
-    const totalDaysActive = new Set(completedRecords.map(r => r.date)).size;
-    const totalHabitsCompleted = completedRecords.length;
+    const completedRecords: HabitRecord[] = [];
+    for (let i = 0; i < records.length; i++) {
+      if (records[i].completed) {
+        completedRecords.push(records[i]);
+      }
+    }
 
-    const currentStreak = streaks.length > 0
-      ? Math.max(...streaks.map(s => s.currentStreak))
-      : 0;
+    const uniqueDates: string[] = [];
+    for (let i = 0; i < completedRecords.length; i++) {
+      const date = completedRecords[i].date;
+      let found = false;
+      for (let j = 0; j < uniqueDates.length; j++) {
+        if (uniqueDates[j] === date) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        uniqueDates.push(date);
+      }
+    }
 
-    const longestStreak = streaks.length > 0
-      ? Math.max(...streaks.map(s => s.longestStreak))
-      : 0;
+    const currentStreak = this.findMaxStreak(streaks, 'currentStreak');
+    const longestStreak = this.findMaxStreak(streaks, 'longestStreak');
 
     const todayStats = await this.habitManager.getTodayCompletionStats();
-    const avgCompletionRate = todayStats.rate;
 
-    return {
-      totalDaysActive,
-      totalHabitsCompleted,
+    const result: OverallStatistics = {
+      totalDaysActive: uniqueDates.length,
+      totalHabitsCompleted: completedRecords.length,
       currentStreak,
       longestStreak,
-      avgCompletionRate
+      avgCompletionRate: todayStats.rate
     };
+
+    return result;
   }
 }

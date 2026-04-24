@@ -1,7 +1,7 @@
 import router from '@ohos.router';
-import { WeeklyStatistics, MonthlyStatistics, DailyStatistics } from '../model/Statistics';
+import { WeeklyStatistics, MonthlyStatistics, DailyStatistics, OverallStatistics } from '../model/Statistics';
 import { StatisticsManager } from '../manager/StatisticsManager';
-import { DateUtils } from '../utils/DateUtils';
+import { parseDate, getDayName, getDayOfWeek, getMonthName } from '../utils/DateUtils';
 
 @Entry
 @Component
@@ -9,13 +9,7 @@ struct StatisticsPage {
   @State currentTab: number = 0;
   @State weeklyStats: WeeklyStatistics | null = null;
   @State monthlyStats: MonthlyStatistics | null = null;
-  @State overallStats: {
-    totalDaysActive: number;
-    totalHabitsCompleted: number;
-    currentStreak: number;
-    longestStreak: number;
-    avgCompletionRate: number;
-  } | null = null;
+  @State overallStats: OverallStatistics | null = null;
   @State isLoading: boolean = true;
   @State selectedMonth: number = new Date().getMonth() + 1;
   @State selectedYear: number = new Date().getFullYear();
@@ -55,13 +49,13 @@ struct StatisticsPage {
     return '#F44336';
   }
 
-  getDayName(dateStr: string): string {
-    const date = DateUtils.parseDate(dateStr);
-    return DateUtils.getDayName(DateUtils.getDayOfWeek(date));
+  getDateDayName(dateStr: string): string {
+    const date = parseDate(dateStr);
+    return getDayName(getDayOfWeek(date));
   }
 
-  getMonthName(month: number): string {
-    return DateUtils.getMonthName(month);
+  getDateMonthName(month: number): string {
+    return getMonthName(month);
   }
 
   build() {
@@ -184,7 +178,7 @@ struct StatisticsPage {
       Scroll() {
         Column() {
           this.StatsSummaryCard(
-            `${this.selectedYear}年${this.getMonthName(this.selectedMonth)}`,
+            `${this.selectedYear}年${this.getDateMonthName(this.selectedMonth)}`,
             this.monthlyStats.completedHabits,
             this.monthlyStats.totalDaysActive,
             this.monthlyStats.completionRate
@@ -323,7 +317,7 @@ struct StatisticsPage {
               .backgroundColor('#F5F5F5')
               .borderRadius(12)
 
-              Text(this.getDayName(day.date).slice(0, 1))
+              Text(this.getDateDayName(day.date).slice(0, 1))
                 .fontSize(12)
                 .fontColor('#999999')
                 .margin({ top: 8 })

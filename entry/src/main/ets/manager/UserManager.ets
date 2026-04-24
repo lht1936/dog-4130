@@ -1,6 +1,6 @@
-import { User, LevelConfig } from '../model/User';
+import { User, LevelConfig, UserUpdates, AddExpResult } from '../model/User';
 import { StorageManager } from '../utils/StorageManager';
-import { IdGenerator } from '../utils/IdGenerator';
+import { generateId } from '../utils/IdGenerator';
 
 const DEFAULT_LEVEL_CONFIGS: LevelConfig[] = [
   { level: 1, expRequired: 0, title: '新手' },
@@ -50,7 +50,7 @@ export class UserManager {
 
     if (!user) {
       user = {
-        id: IdGenerator.generateId(),
+        id: generateId(),
         nickname: '习惯达人',
         avatar: '',
         level: 1,
@@ -67,14 +67,30 @@ export class UserManager {
     return user;
   }
 
-  async updateUser(updates: Partial<User>): Promise<User> {
+  applyUpdates(user: User, updates: UserUpdates): User {
+    const result: User = {
+      id: user.id,
+      nickname: updates.nickname !== undefined ? updates.nickname : user.nickname,
+      avatar: updates.avatar !== undefined ? updates.avatar : user.avatar,
+      level: updates.level !== undefined ? updates.level : user.level,
+      exp: updates.exp !== undefined ? updates.exp : user.exp,
+      expToNextLevel: updates.expToNextLevel !== undefined ? updates.expToNextLevel : user.expToNextLevel,
+      coins: updates.coins !== undefined ? updates.coins : user.coins,
+      totalDays: updates.totalDays !== undefined ? updates.totalDays : user.totalDays,
+      totalHabitsCompleted: updates.totalHabitsCompleted !== undefined ? updates.totalHabitsCompleted : user.totalHabitsCompleted,
+      createdAt: user.createdAt
+    };
+    return result;
+  }
+
+  async updateUser(updates: UserUpdates): Promise<User> {
     const user = await this.getUser();
-    const updatedUser = { ...user, ...updates };
+    const updatedUser = this.applyUpdates(user, updates);
     await this.storage.saveUser(updatedUser);
     return updatedUser;
   }
 
-  async addExp(expAmount: number): Promise<{ user: User; leveledUp: boolean; oldLevel: number; newLevel: number }> {
+  async addExp(expAmount: number): Promise<AddExpResult> {
     const user = await this.getUser();
     const levelConfigs = await this.getLevelConfigs();
 
@@ -105,12 +121,14 @@ export class UserManager {
       expToNextLevel
     });
 
-    return {
+    const result: AddExpResult = {
       user: updatedUser,
       leveledUp,
       oldLevel,
       newLevel
     };
+
+    return result;
   }
 
   async addCoins(coinsAmount: number): Promise<User> {

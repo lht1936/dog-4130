@@ -42,3 +42,39 @@ export interface StreakInfo {
   longestStreak: number;
   lastCompletedDate: string;
 }
+
+export interface CreateHabitData {
+  name: string;
+  description: string;
+  icon: string;
+  color: string;
+  frequency: HabitFrequency;
+  customDays: number[];
+  reminderTime: string;
+  difficulty: DifficultyLevel;
+}
+
+export interface HabitUpdates {
+  name?: string;
+  description?: string;
+  icon?: string;
+  color?: string;
+  frequency?: HabitFrequency;
+  customDays?: number[];
+  reminderTime?: string;
+  difficulty?: DifficultyLevel;
+  baseExp?: number;
+  baseCoins?: number;
+  isActive?: boolean;
+}
+
+export interface CompleteHabitResult {
+  record: HabitRecord;
+  streakInfo: StreakInfo;
+}
+
+export interface TodayCompletionStats {
+  total: number;
+  completed: number;
+  rate: number;
+}
