@@ -1,4 +1,5 @@
 import { Achievement, AchievementType, AchievementRequirement, AchievementDef, AchievementProgress } from '../model/User';
+import { StreakInfo, HabitRecord } from '../model/Habit';
 import { StorageManager } from '../utils/StorageManager';
 import { HabitManager } from './HabitManager';
 import { UserManager } from './UserManager';
@@ -180,7 +181,7 @@ export class AchievementManager {
     return result;
   }
 
-  findMaxLongestStreak(streaks: any[]): number {
+  findMaxLongestStreak(streaks: StreakInfo[]): number {
     if (streaks.length === 0) {
       return 0;
     }
@@ -193,7 +194,7 @@ export class AchievementManager {
     return max;
   }
 
-  countCompletedRecords(records: any[]): number {
+  countCompletedRecords(records: HabitRecord[]): number {
     let count = 0;
     for (let i = 0; i < records.length; i++) {
       if (records[i].completed) {

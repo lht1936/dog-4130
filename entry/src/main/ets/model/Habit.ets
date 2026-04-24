@@ -78,3 +78,8 @@ export interface TodayCompletionStats {
   completed: number;
   rate: number;
 }
+
+export interface WeekDayOption {
+  value: number;
+  label: string;
+}

@@ -1,5 +1,5 @@
 import router from '@ohos.router';
-import { WeeklyStatistics, MonthlyStatistics, DailyStatistics, OverallStatistics } from '../model/Statistics';
+import { WeeklyStatistics, MonthlyStatistics, DailyStatistics, OverallStatistics, HabitStatistics, HabitTrend } from '../model/Statistics';
 import { StatisticsManager } from '../manager/StatisticsManager';
 import { parseDate, getDayName, getDayOfWeek, getMonthName } from '../utils/DateUtils';
 
@@ -356,7 +356,7 @@ struct StatisticsPage {
         .margin({ bottom: 12 })
 
         List() {
-          ForEach(this.weeklyStats.topHabits, (habit, index: number) => {
+          ForEach(this.weeklyStats.topHabits, (habit: HabitStatistics, index: number) => {
             ListItem() {
               Row() {
                 Text(`${index + 1}`)
@@ -484,7 +484,7 @@ struct StatisticsPage {
         .margin({ bottom: 12 })
 
         List() {
-          ForEach(this.monthlyStats.habitTrends, (trend) => {
+          ForEach(this.monthlyStats.habitTrends, (trend: HabitTrend) => {
             ListItem() {
               Row() {
                 Text(trend.habitName)
