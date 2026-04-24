@@ -1,5 +1,5 @@
 import router from '@ohos.router';
-import { HabitFrequency, DifficultyLevel } from '../model/Habit';
+import { HabitFrequency, DifficultyLevel, WeekDayOption, CreateHabitData } from '../model/Habit';
 import { HabitManager } from '../manager/HabitManager';
 import { AchievementManager } from '../manager/AchievementManager';
 
@@ -22,7 +22,7 @@ struct CreateHabitPage {
   private iconOptions: string[] = ['🏃', '📖', '💪', '🧘', '✍️', '🎯', '🌅', '💧', '🥗', '🎨', '🎵', '💻', '📚', '🌙', '💰'];
   private colorOptions: string[] = ['#667eea', '#764ba2', '#f093fb', '#f5576c', '#4facfe', '#00f2fe', '#43e97b', '#38f9d7', '#fa709a', '#fee140'];
 
-  private weekDays: { value: number; label: string }[] = [
+  private weekDays: WeekDayOption[] = [
     { value: 1, label: '周一' },
     { value: 2, label: '周二' },
     { value: 3, label: '周三' },
@@ -85,7 +85,7 @@ struct CreateHabitPage {
   }
 
   async createHabit(): Promise<void> {
-    if (!this.habitName.trim()) {
+    if (this.habitName.trim().length === 0) {
       return;
     }
 
@@ -93,19 +93,15 @@ struct CreateHabitPage {
 
     try {
       let customDays: number[] = [];
-      switch (this.selectedFrequency) {
-        case HabitFrequency.DAILY:
-          customDays = [1, 2, 3, 4, 5, 6, 7];
-          break;
-        case HabitFrequency.WEEKLY:
-          customDays = [1];
-          break;
-        case HabitFrequency.CUSTOM:
-          customDays = this.selectedDays;
-          break;
+      if (this.selectedFrequency === HabitFrequency.DAILY) {
+        customDays = [1, 2, 3, 4, 5, 6, 7];
+      } else if (this.selectedFrequency === HabitFrequency.WEEKLY) {
+        customDays = [1];
+      } else if (this.selectedFrequency === HabitFrequency.CUSTOM) {
+        customDays = this.selectedDays;
       }
 
-      await this.habitManager.createHabit({
+      const habitData: CreateHabitData = {
         name: this.habitName.trim(),
         description: this.description.trim(),
         icon: this.selectedIcon,
@@ -114,7 +110,9 @@ struct CreateHabitPage {
         customDays,
         reminderTime: this.reminderTime,
         difficulty: this.selectedDifficulty
-      });
+      };
+
+      await this.habitManager.createHabit(habitData);
 
       await this.achievementManager.checkAndUnlockAchievements();
 
@@ -329,7 +327,7 @@ struct CreateHabitPage {
             .margin({ top: 16, bottom: 12 })
 
           Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
-            ForEach(this.weekDays, (day: { value: number; label: string }) => {
+            ForEach(this.weekDays, (day: WeekDayOption) => {
               Column() {
                 Text(day.label)
                   .fontSize(14)
@@ -490,8 +488,8 @@ struct CreateHabitPage {
         .height(48)
         .fontSize(16)
         .fontWeight(FontWeight.Bold)
-        .backgroundColor(this.habitName.trim() ? '#667eea' : '#CCCCCC')
-        .enabled(this.habitName.trim() && !this.isLoading)
+        .backgroundColor(this.habitName.trim().length > 0 ? '#667eea' : '#CCCCCC')
+        .enabled(this.habitName.trim().length > 0 && !this.isLoading)
         .onClick(() => {
           this.createHabit();
         })

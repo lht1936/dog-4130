@@ -1,5 +1,6 @@
 import router from '@ohos.router';
 import { User, Achievement } from '../model/User';
+import { OverallStatistics } from '../model/Statistics';
 import { UserManager } from '../manager/UserManager';
 import { AchievementManager } from '../manager/AchievementManager';
 import { HabitManager } from '../manager/HabitManager';
@@ -14,13 +15,7 @@ struct ProfilePage {
   @State showAllAchievements: boolean = false;
   @State isLoading: boolean = true;
   @State expProgress: number = 0;
-  @State overallStats: {
-    totalDaysActive: number;
-    totalHabitsCompleted: number;
-    currentStreak: number;
-    longestStreak: number;
-    avgCompletionRate: number;
-  } | null = null;
+  @State overallStats: OverallStatistics | null = null;
 
   private userManager: UserManager = UserManager.getInstance();
   private achievementManager: AchievementManager = AchievementManager.getInstance();
@@ -183,11 +178,10 @@ struct ProfilePage {
           }
           .margin({ bottom: 8 })
 
-          Progress({ value: this.expProgress, total: 100 })
+          Progress({ value: this.expProgress, total: 100, type: ProgressType.Ring })
             .width('100%')
             .height(8)
             .color('#667eea')
-            .style(ProgressStyle.Ring)
         }
 
         Row() {

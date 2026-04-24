@@ -80,7 +80,8 @@ struct HomePage {
 
   async completeHabit(habit: Habit): Promise<void> {
     try {
-      const { record, streakInfo } = await this.habitManager.completeHabit(habit.id);
+      const result = await this.habitManager.completeHabit(habit.id);
+      const record = result.record;
 
       await this.userManager.addExp(record.expEarned);
       await this.userManager.addCoins(record.coinsEarned);
@@ -190,11 +191,10 @@ struct HomePage {
         Blank()
 
         Column() {
-          Progress({ value: this.expProgress, total: 100 })
+          Progress({ value: this.expProgress, total: 100, type: ProgressType.Ring })
             .width(120)
             .height(8)
             .color('#FFFFFF')
-            .style(ProgressStyle.Ring)
 
           Text(`${Math.floor(this.user.exp)} / ${this.user.exp + this.user.expToNextLevel}`)
             .fontSize(12)
@@ -223,7 +223,7 @@ struct HomePage {
       .margin({ left: 16, right: 16, top: 16 })
       .borderRadius(16)
       .linearGradient({
-        direction: GradientDirection.LeftRight,
+        angle: 0,
         colors: [['#667eea', 0], ['#764ba2', 1]]
       })
     }
