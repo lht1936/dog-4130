@@ -1,9 +1,9 @@
-import { Achievement, AchievementType, AchievementRequirement } from '../model/User';
+import { Achievement, AchievementType, AchievementRequirement, AchievementDef, AchievementProgress } from '../model/User';
 import { StorageManager } from '../utils/StorageManager';
 import { HabitManager } from './HabitManager';
 import { UserManager } from './UserManager';
 
-const DEFAULT_ACHIEVEMENTS: Omit<Achievement, 'unlocked' | 'unlockedAt'>[] = [
+const DEFAULT_ACHIEVEMENTS: AchievementDef[] = [
   {
     id: 'ach_first_habit',
     name: '迈出第一步',
@@ -129,14 +129,27 @@ export class AchievementManager {
     return AchievementManager.instance;
   }
 
+  convertDefToAchievement(def: AchievementDef): Achievement {
+    const result: Achievement = {
+      id: def.id,
+      name: def.name,
+      description: def.description,
+      icon: def.icon,
+      type: def.type,
+      requirement: def.requirement,
+      unlocked: false,
+      unlockedAt: 0
+    };
+    return result;
+  }
+
   async initAchievements(): Promise<void> {
     const existingAchievements = await this.storage.getAchievements();
     if (existingAchievements.length === 0) {
-      const achievements: Achievement[] = DEFAULT_ACHIEVEMENTS.map(a => ({
-        ...a,
-        unlocked: false,
-        unlockedAt: 0
-      }));
+      const achievements: Achievement[] = [];
+      for (let i = 0; i < DEFAULT_ACHIEVEMENTS.length; i++) {
+        achievements.push(this.convertDefToAchievement(DEFAULT_ACHIEVEMENTS[i]));
+      }
       await this.storage.saveAchievements(achievements);
     }
   }
@@ -147,17 +160,51 @@ export class AchievementManager {
 
   async getUnlockedAchievements(): Promise<Achievement[]> {
     const achievements = await this.getAchievements();
-    return achievements.filter(a => a.unlocked);
+    const result: Achievement[] = [];
+    for (let i = 0; i < achievements.length; i++) {
+      if (achievements[i].unlocked) {
+        result.push(achievements[i]);
+      }
+    }
+    return result;
   }
 
   async getLockedAchievements(): Promise<Achievement[]> {
     const achievements = await this.getAchievements();
-    return achievements.filter(a => !a.unlocked);
+    const result: Achievement[] = [];
+    for (let i = 0; i < achievements.length; i++) {
+      if (!achievements[i].unlocked) {
+        result.push(achievements[i]);
+      }
+    }
+    return result;
+  }
+
+  findMaxLongestStreak(streaks: any[]): number {
+    if (streaks.length === 0) {
+      return 0;
+    }
+    let max = 0;
+    for (let i = 0; i < streaks.length; i++) {
+      if (streaks[i].longestStreak > max) {
+        max = streaks[i].longestStreak;
+      }
+    }
+    return max;
+  }
+
+  countCompletedRecords(records: any[]): number {
+    let count = 0;
+    for (let i = 0; i < records.length; i++) {
+      if (records[i].completed) {
+        count++;
+      }
+    }
+    return count;
   }
 
   async checkAndUnlockAchievements(): Promise<Achievement[]> {
     const achievements = await this.getAchievements();
-    const lockedAchievements = achievements.filter(a => !a.unlocked);
     const newlyUnlocked: Achievement[] = [];
 
     const user = await this.userManager.getUser();
@@ -165,31 +212,27 @@ export class AchievementManager {
     const records = await this.habitManager.getHabitRecords();
     const activeHabits = await this.habitManager.getActiveHabits();
 
-    const maxStreak = streaks.length > 0
-      ? Math.max(...streaks.map(s => s.longestStreak))
-      : 0;
+    const maxStreak = this.findMaxLongestStreak(streaks);
+    const totalCompletions = this.countCompletedRecords(records);
 
-    const totalCompletions = records.filter(r => r.completed).length;
+    for (let i = 0; i < achievements.length; i++) {
+      const achievement = achievements[i];
+      if (achievement.unlocked) {
+        continue;
+      }
 
-    for (const achievement of lockedAchievements) {
       let shouldUnlock = false;
+      const reqType = achievement.requirement.type;
+      const reqValue = achievement.requirement.value;
 
-      switch (achievement.requirement.type) {
-        case 'streak':
-          shouldUnlock = maxStreak >= achievement.requirement.value;
-          break;
-        case 'total_completions':
-          shouldUnlock = totalCompletions >= achievement.requirement.value;
-          break;
-        case 'level':
-          shouldUnlock = user.level >= achievement.requirement.value;
-          break;
-        case 'active_habits':
-          shouldUnlock = activeHabits.length >= achievement.requirement.value;
-          break;
-        case 'create_habit':
-          shouldUnlock = activeHabits.length >= achievement.requirement.value;
-          break;
+      if (reqType === 'streak') {
+        shouldUnlock = maxStreak >= reqValue;
+      } else if (reqType === 'total_completions') {
+        shouldUnlock = totalCompletions >= reqValue;
+      } else if (reqType === 'level') {
+        shouldUnlock = user.level >= reqValue;
+      } else if (reqType === 'active_habits' || reqType === 'create_habit') {
+        shouldUnlock = activeHabits.length >= reqValue;
       }
 
       if (shouldUnlock) {
@@ -208,57 +251,62 @@ export class AchievementManager {
 
   async unlockAchievement(achievementId: string): Promise<boolean> {
     const achievements = await this.getAchievements();
-    const achievement = achievements.find(a => a.id === achievementId);
+    let targetAchievement: Achievement | null = null;
 
-    if (!achievement || achievement.unlocked) {
+    for (let i = 0; i < achievements.length; i++) {
+      if (achievements[i].id === achievementId) {
+        targetAchievement = achievements[i];
+        break;
+      }
+    }
+
+    if (!targetAchievement || targetAchievement.unlocked) {
       return false;
     }
 
-    achievement.unlocked = true;
-    achievement.unlockedAt = Date.now();
+    targetAchievement.unlocked = true;
+    targetAchievement.unlockedAt = Date.now();
     await this.storage.saveAchievements(achievements);
 
     return true;
   }
 
-  async getAchievementProgress(): Promise<{ achievement: Achievement; progress: number; total: number }[]> {
+  async getAchievementProgress(): Promise<AchievementProgress[]> {
     const achievements = await this.getAchievements();
     const user = await this.userManager.getUser();
     const streaks = await this.habitManager.getStreaks();
     const records = await this.habitManager.getHabitRecords();
     const activeHabits = await this.habitManager.getActiveHabits();
 
-    const maxStreak = streaks.length > 0
-      ? Math.max(...streaks.map(s => s.longestStreak))
-      : 0;
+    const maxStreak = this.findMaxLongestStreak(streaks);
+    const totalCompletions = this.countCompletedRecords(records);
 
-    const totalCompletions = records.filter(r => r.completed).length;
+    const result: AchievementProgress[] = [];
 
-    return achievements.map(achievement => {
+    for (let i = 0; i < achievements.length; i++) {
+      const achievement = achievements[i];
       let progress = 0;
       const total = achievement.requirement.value;
+      const reqType = achievement.requirement.type;
 
-      switch (achievement.requirement.type) {
-        case 'streak':
-          progress = maxStreak;
-          break;
-        case 'total_completions':
-          progress = totalCompletions;
-          break;
-        case 'level':
-          progress = user.level;
-          break;
-        case 'active_habits':
-        case 'create_habit':
-          progress = activeHabits.length;
-          break;
+      if (reqType === 'streak') {
+        progress = maxStreak;
+      } else if (reqType === 'total_completions') {
+        progress = totalCompletions;
+      } else if (reqType === 'level') {
+        progress = user.level;
+      } else if (reqType === 'active_habits' || reqType === 'create_habit') {
+        progress = activeHabits.length;
       }
 
-      return {
+      const progressItem: AchievementProgress = {
         achievement,
         progress: Math.min(progress, total),
         total
       };
-    });
+      result.push(progressItem);
+    }
+
+    return result;
   }
 }

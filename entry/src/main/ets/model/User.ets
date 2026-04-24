@@ -11,6 +11,39 @@ export interface User {
   createdAt: number;
 }
 
+export interface UserUpdates {
+  nickname?: string;
+  avatar?: string;
+  level?: number;
+  exp?: number;
+  expToNextLevel?: number;
+  coins?: number;
+  totalDays?: number;
+  totalHabitsCompleted?: number;
+}
+
+export interface AddExpResult {
+  user: User;
+  leveledUp: boolean;
+  oldLevel: number;
+  newLevel: number;
+}
+
+export interface AchievementDef {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  type: AchievementType;
+  requirement: AchievementRequirement;
+}
+
+export interface AchievementProgress {
+  achievement: Achievement;
+  progress: number;
+  total: number;
+}
+
 export interface Achievement {
   id: string;
   name: string;
